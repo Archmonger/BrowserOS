@@ -176,9 +176,16 @@ uv run browseros build --chromium-src <path> --build --build-type debug
       --user-data-dir=/tmp/test-profile
     ```
   </Tab>
-  <Tab title="Windows">
+  <Tab title="Windows (x64)">
     ```bash
     <chromium-src>\out\Default_x64\BrowserOS Dev.exe \
+      --enable-logging=stderr \
+      --user-data-dir=%TEMP%\test-profile
+    ```
+  </Tab>
+  <Tab title="Windows (arm64)">
+    ```bash
+    <chromium-src>\out\Default_arm64\BrowserOS Dev.exe \
       --enable-logging=stderr \
       --user-data-dir=%TEMP%\test-profile
     ```

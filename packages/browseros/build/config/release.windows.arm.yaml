@@ -1,0 +1,64 @@
+# BrowserOS Windows Release Build Configuration (arm64)
+#
+# Single-architecture arm64 release build. Mirrors release.windows.yaml
+# exactly, only swapping architecture: x64 → arm64 — every module is
+# arch-aware via the Context (target_cpu is written to args.gn from this
+# architecture by ConfigureModule; mini_installer / WinSparkle / appcast
+# already branch on ARCH_CPU_ARM64 in their respective patches).
+#
+# Toolchain: depot_tools auto-installs the Windows ARM64 VS component on
+# `gn gen` when target_cpu="arm64"; no extra host setup needed.
+#
+# Environment Variables:
+#   Use !env tag to reference environment variables:
+#     Example: chromium_src: !env CHROMIUM_SRC
+
+build:
+  type: release
+  architecture: arm64
+
+gn_flags:
+  file: build/config/gn/flags.windows.release.gn
+
+# Explicit module execution order
+modules:
+  # Phase 1: Setup
+  - clean
+  - git_setup
+  - winsparkle_setup
+
+  # Phase 2: Patches & Resources
+  - download_resources
+  - resources
+  - bundled_extensions
+  - chromium_replace
+  - string_replaces
+  - series_patches
+  - patches
+
+  # Phase 3: Build
+  - configure
+  - compile
+
+  # Phase 4: Sign & Package
+  - sign_windows
+  - package_windows
+  # Ed25519-sign the packaged installer for WinSparkle (after authenticode
+  # signing so the signature covers the final bytes)
+  - sparkle_sign
+
+  # Phase 5: Upload
+  - upload
+
+# Required environment variables
+# Note: CHROMIUM_SRC can be provided via --chromium-src CLI flag, YAML config, or env var
+required_envs:
+  - CODE_SIGN_TOOL_PATH # Path to CodeSignTool directory
+  - ESIGNER_USERNAME # SSL.com eSigner username
+  - ESIGNER_PASSWORD # SSL.com eSigner password
+  - ESIGNER_TOTP_SECRET # SSL.com eSigner TOTP secret
+  - SPARKLE_PRIVATE_KEY # Ed25519 key for WinSparkle update signing
+
+# Notification settings
+notifications:
+  slack: true

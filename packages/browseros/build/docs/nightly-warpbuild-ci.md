@@ -1,11 +1,11 @@
 # Nightly WarpBuild Release Builds
 
 `.github/workflows/nightly-release.yml` builds UNSIGNED release artifacts for
-Linux x64, Windows x64, and macOS arm64 every night on WarpBuild cloud
-runners, uploads them to the Actions run, and refreshes a rolling `nightly`
-prerelease on GitHub. It complements (does not replace) the signed
-self-hosted macOS nightly in `nightly-macos-build.yml`; once signing is wired
-up here, that workflow can be retired.
+Linux x64, Windows x64, Windows arm64, and macOS arm64 every night on
+WarpBuild cloud runners, uploads them to the Actions run, and refreshes a
+rolling `nightly` prerelease on GitHub. It complements (does not replace)
+the signed self-hosted macOS nightly in `nightly-macos-build.yml`; once
+signing is wired up here, that workflow can be retired.
 
 ## Runners
 
@@ -13,6 +13,7 @@ up here, that workflow can be retired.
 | --- | --- | --- | --- |
 | Linux x64 | `warp-ubuntu-2204-x64-32x` | 32 vCPU / 128 GB | 256 GB |
 | Windows x64 | `warp-windows-2025-x64-32x` | 32 vCPU / 128 GB | 256 GB |
+| Windows arm64 | `warp-windows-26-arm64-32x` | 32 vCPU / 128 GB | 256 GB |
 | macOS arm64 | `warp-macos-26-arm64-12x` | M4 Pro, 12 vCPU / 44 GB | 500 GB |
 
 There is no 32-core macOS tier; 12x is WarpBuild's largest Mac. The macOS
