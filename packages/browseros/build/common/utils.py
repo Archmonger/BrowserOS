@@ -4,20 +4,21 @@ Shared utilities for the build system
 """
 
 import os
-import sys
-import subprocess
-import yaml
 import shutil
+import subprocess
+import sys
 from pathlib import Path
-from typing import Optional, List, Dict, Union
+from typing import Dict, List, Optional, Union
+
+import yaml
 
 # Import logging functions from logger module - re-exported for other modules
 from .logger import (  # noqa: F401
-    log_info,
-    log_error,
-    log_warning,
-    log_success,
     _log_to_file,
+    log_error,
+    log_info,
+    log_success,
+    log_warning,
 )
 
 
@@ -149,18 +150,27 @@ def get_platform() -> str:
 
 
 def get_platform_arch() -> str:
-    """Get default architecture for current platform"""
+    """Get default architecture for current platform.
+
+    Always returns the *native* arch of the host, so a Windows ARM64 laptop
+    defaults to ``"arm64"`` (and the matching MSVC component depot_tools
+    fetches on `gn gen`), not ``"x64"`` (which would force the Windows-on-ARM
+    x64 emulation + the x64 toolchain). Linux/macOS were already native.
+    """
+    import platform
+
     if IS_WINDOWS():
+        # platform.machine() returns "ARM64", "AMD64", "x86", etc. on Windows.
+        machine = platform.machine()
+        if machine in ("ARM64", "aarch64"):
+            return "arm64"
+        # AMD64 / x86_64 / x86 all fall through to x64 (the dominant case).
         return "x64"
     elif IS_MACOS():
         # macOS can be arm64 or x64
-        import platform
-
         return "arm64" if platform.machine() == "arm64" else "x64"
     elif IS_LINUX():
         # Linux can be x64 or arm64
-        import platform
-
         machine = platform.machine()
         if machine in ["x86_64", "AMD64"]:
             return "x64"

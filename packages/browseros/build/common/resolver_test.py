@@ -7,6 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 from .resolver import resolve_config, resolve_pipeline
 from .testing import MockChromium
 
@@ -169,6 +171,82 @@ class ResolvePipelineTest(unittest.TestCase):
         with self.assertRaises(ValueError) as err:
             resolve_pipeline(cli_args={"setup": True}, yaml_config=None)
         self.assertIn("execution_order required", str(err.exception))
+
+
+class ArmWindowsConfigFilesTest(unittest.TestCase):
+    """Verify the Windows-arm64 YAML configs in build/config/ parse and
+    resolve end-to-end. These are the configs the nightly CI workflow
+    feeds to `browseros build --config release.windows.arm.ci.yaml` on
+    the WarpBuild arm64 runner; a malformed/renamed module here would
+    break the nightly pipeline silently. Keeps the config in sync with
+    the module registry in cli.build.AVAILABLE_MODULES.
+    """
+
+    CONFIG_DIR = Path(__file__).resolve().parents[1] / "config"
+
+    def _load_yaml(self, name: str) -> dict:
+        path = self.CONFIG_DIR / name
+        with path.open("r", encoding="utf-8") as f:
+            return yaml.safe_load(f)
+
+    def _resolve(self, raw: dict) -> "list":
+        with tempfile.TemporaryDirectory() as tmp:
+            m = MockChromium(Path(tmp))
+            return resolve_config(
+                cli_args={"chromium_src": str(m.src)}, yaml_config=raw
+            )
+
+    def test_release_windows_arm_yaml_resolves_to_arm64(self) -> None:
+        raw = self._load_yaml("release.windows.arm.yaml")
+        self.assertEqual(raw["build"]["architecture"], "arm64")
+        contexts = self._resolve(raw)
+        self.assertEqual(len(contexts), 1)
+        self.assertEqual(contexts[0].architecture, "arm64")
+        self.assertEqual(contexts[0].build_type, "release")
+
+    def test_release_windows_arm_yaml_lists_only_known_modules(self) -> None:
+        # Imported lazily to keep this test from dragging in the CLI at
+        # collection time (the cli module imports typer).
+        from build.cli.build import AVAILABLE_MODULES
+
+        raw = self._load_yaml("release.windows.arm.yaml")
+        missing = [m for m in raw["modules"] if m not in AVAILABLE_MODULES]
+        self.assertEqual(missing, [], f"unknown modules: {missing}")
+
+    def test_release_windows_arm_ci_yaml_resolves_to_arm64(self) -> None:
+        raw = self._load_yaml("release.windows.arm.ci.yaml")
+        self.assertEqual(raw["build"]["architecture"], "arm64")
+        contexts = self._resolve(raw)
+        self.assertEqual(len(contexts), 1)
+        self.assertEqual(contexts[0].architecture, "arm64")
+        # CI variant skips sign_* (unsigned) — verify mini_installer is
+        # listed so the unsigned installer step runs (sign_windows would
+        # normally produce it).
+        self.assertIn("mini_installer", raw["modules"])
+        self.assertNotIn("sign_windows", raw["modules"])
+
+    def test_release_windows_arm_ci_yaml_lists_only_known_modules(self) -> None:
+        from build.cli.build import AVAILABLE_MODULES
+
+        raw = self._load_yaml("release.windows.arm.ci.yaml")
+        missing = [m for m in raw["modules"] if m not in AVAILABLE_MODULES]
+        self.assertEqual(missing, [], f"unknown modules: {missing}")
+
+    def test_arm64_artifact_names_are_arm64_tagged(self) -> None:
+        # The CI workflow globs these names when uploading; if the
+        # naming scheme drifts, uploads break silently.
+        raw = self._load_yaml("release.windows.arm.yaml")
+        contexts = self._resolve(raw)
+        ctx = contexts[0]
+        ctx.semantic_version = "1.2.3"
+        self.assertEqual(
+            ctx.get_artifact_name("installer"),
+            "BrowserOS_v1.2.3_arm64_installer.exe",
+        )
+        self.assertEqual(
+            ctx.get_artifact_name("installer_zip"),
+            "BrowserOS_v1.2.3_arm64_installer.zip",
+        )
 
 
 if __name__ == "__main__":
