@@ -2,6 +2,7 @@ export type TargetId =
   | 'linux-x64'
   | 'linux-arm64'
   | 'windows-x64'
+  | 'windows-arm64'
   | 'darwin-arm64'
   | 'darwin-x64'
 

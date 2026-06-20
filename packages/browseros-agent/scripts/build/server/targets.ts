@@ -25,6 +25,14 @@ const TARGETS: Record<TargetId, BuildTarget> = {
     bunTarget: 'bun-windows-x64-baseline',
     serverBinaryName: 'browseros_server.exe',
   },
+  'windows-arm64': {
+    id: 'windows-arm64',
+    name: 'Windows ARM64',
+    os: 'windows',
+    arch: 'arm64',
+    bunTarget: 'bun-windows-arm64',
+    serverBinaryName: 'browseros_server.exe',
+  },
   'darwin-arm64': {
     id: 'darwin-arm64',
     name: 'macOS ARM64',
