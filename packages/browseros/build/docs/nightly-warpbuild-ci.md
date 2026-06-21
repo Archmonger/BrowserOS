@@ -229,3 +229,41 @@ Mechanics worth knowing:
   WarpBuild: the floating major tag does not exist upstream (e.g.
   astral-sh/setup-uv publishes v8.x.y releases but no `v8` tag). Pin an
   exact existing version.
+
+
+## Release-triggered Windows on ARM installer
+
+`.github/workflows/release-windows-arm.yml` is the strictly-Windows-ARM
+sibling of `nightly-release.yml`. Where the nightly is a `workflow_dispatch`
+matrix that produces every platform in one run, this workflow:
+
+- triggers only on GitHub `release.released` events
+- only fires for releases whose `target_commitish == 'main'` (so feature
+  branches and tags off `add-*` branches do not consume runner minutes)
+- only builds Windows on ARM64 (no other matrix entries)
+- attaches the resulting `*_installer.exe` and `*_installer.zip` to the
+  same release that triggered it via `gh release upload --clobber`
+
+This is the workflow the BrowserOS maintainer (Archmonger) uses when
+cutting a release from their fork's `main`: the release event fires the
+build, the WoA installer is produced on WarpBuild, and the asset shows
+up on the GitHub release page without any manual step.
+
+### Why not GitHub-hosted `windows-11-arm`?
+
+GitHub does now offer a hosted WoA runner, but it is too small for a
+full chromium build:
+
+| Runner | CPU | RAM | SSD |
+| --- | --- | --- | --- |
+| `windows-11-arm` (GitHub, public) | 4 | 16 GB | **14 GB** |
+| `warp-windows-26-arm64-32x` (WarpBuild) | 32 | 128 GB | 256 GB |
+
+A post-`gclient sync` `chromium_src` is ~50 GB; the `out/Default_arm64`
+build adds another 25-40 GB. The 14 GB SSD on the GitHub-hosted runner
+cannot hold the source, let alone the build. The 256 GB on the
+WarpBuild tier is what lets the build fit. GitHub's larger-runner
+program does not (as of 2026-06) expose an ARM64 image either, so
+WarpBuild remains the only practical option. If GitHub ships a larger
+WoA runner, swap `runs-on: warp-windows-26-arm64-32x` for its label
+and remove the WarpBuild R2 cache notes from this file.

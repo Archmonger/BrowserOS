@@ -1,0 +1,143 @@
+name: Release BrowserOS Windows on ARM (installer)
+
+# Strictly builds a Windows on ARM64 installer whenever a GitHub Release is
+# published on the fork's `main` branch. The release is the only signal:
+#   - `released` (not `published`) so we wait for the release to actually
+#     become public — drafts would build a redundant artifact and might
+#     leak WIP
+#   - non-`main` branches are ignored via `target_commitish == 'main'` so
+#     feature-branch "test releases" do not consume runner minutes
+#
+# Runner: WarpBuild's `warp-windows-26-arm64-32x` (32 vCPU, 128 GB RAM,
+# 256 GB SSD). GitHub-hosted `windows-11-arm` looks like the obvious
+# choice for a WoA build, but its 14 GB SSD cannot hold a full
+# chromium_src checkout (~50 GB after `gclient sync`) plus an
+# `out/Default_arm64` build (~25-40 GB). WarpBuild has the disk; it is
+# the same runner the nightly-release workflow uses for ARM64 today.
+# See packages/browseros/build/docs/nightly-warpbuild-ci.md for the
+# WarpBuild org/group setup, and the rationale for not switching to
+# GitHub-hosted.
+#
+# Output: the resulting `*_installer.exe` and `*_installer.zip` are
+# attached to the same release that triggered the workflow via
+# `gh release upload --clobber`, so the fork's `main` releases always
+# carry an ARM64 Windows installer without any manual step.
+
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-arm
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.release.target_commitish == 'main'
+    runs-on: warp-windows-26-arm64-32x
+    timeout-minutes: 900
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Windows runners pipe stdout as cp1252, which crashes the emoji-heavy
+      # build CLI with UnicodeEncodeError; force UTF-8 for python and all
+      # its subprocesses (gclient, hooks).
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+
+      # v8.x.y releases exist but astral-sh publishes no floating `v8`
+      # major tag — `@v8` is unresolvable and kills the job in Set up job.
+      - uses: astral-sh/setup-uv@v8.2.0
+
+      - name: Resolve chromium pin and paths
+        id: pin
+        run: |
+          set -euo pipefail
+          . packages/browseros/CHROMIUM_VERSION
+          version="$MAJOR.$MINOR.$BUILD.$PATCH"
+
+          # Keep the checkout outside the workspace so actions/checkout
+          # never touches it. pwd -W yields a native path on Windows.
+          parent="$(cd "$GITHUB_WORKSPACE/.." && pwd -W)"
+
+          {
+            echo "version=$version"
+            echo "cache_key=chromium-src-windows-arm64-v1-$version"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "CHROMIUM_ROOT=$parent/chromium"
+            echo "CHROMIUM_SRC=$parent/chromium/src"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore chromium checkout (R2)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          uv run --project packages/browseros python scripts/ci/r2_cache.py restore ^
+            --key "${{ steps.pin.outputs.cache_key }}" ^
+            --root "$CHROMIUM_ROOT"
+
+      - name: Reset chromium tree (clean module)
+        working-directory: packages/browseros
+        run: |
+          uv run browseros build --modules clean ^
+            --chromium-src "$CHROMIUM_SRC" ^
+            --build-type release ^
+            --arch arm64
+
+      - name: Build BrowserOS Windows ARM64 (unsigned)
+        working-directory: packages/browseros
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          uv run browseros build ^
+            --config build/config/release.windows.arm.ci.yaml ^
+            --chromium-src "$CHROMIUM_SRC"
+
+      - name: Report disk usage
+        if: always()
+        run: df -h || true
+
+      - name: Upload artifacts to GitHub Actions
+        uses: actions/upload-artifact@v4
+        with:
+          name: browseros-release-windows-arm64
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+          path: |
+            packages/browseros/releases/*/*_installer.exe
+            packages/browseros/releases/*/*_installer.zip
+
+      - name: Attach installer to release ${{ github.event.release.tag_name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(
+            packages/browseros/releases/*/*_installer.exe
+            packages/browseros/releases/*/*_installer.zip
+          )
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No installer artifacts found to attach"
+            exit 1
+          fi
+          echo "Attaching to release ${{ github.event.release.tag_name }}:"
+          printf '  %s\n' "${files[@]}"
+
+          # --clobber is idempotent: re-running the workflow for the same
+          # release tag overwrites the previous ARM64 assets rather than
+          # appending duplicates.
+          gh release upload "${{ github.event.release.tag_name }}" "${files[@]}" --clobber
